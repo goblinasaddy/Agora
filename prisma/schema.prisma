@@ -1,0 +1,320 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum CommunityRole {
+  MEMBER
+  MODERATOR
+  ADMIN
+}
+
+enum PostType {
+  DISCUSSION
+  QUESTION
+  POLL
+  RESOURCE
+}
+
+enum LocationType {
+  PHYSICAL
+  ONLINE
+}
+
+enum EventStatus {
+  UPCOMING
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+enum ChallengeDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum ChallengeSubmissionType {
+  LINK
+  PDF
+  TEXT
+  CODE
+}
+
+enum ChallengeStatus {
+  UPCOMING
+  ACTIVE
+  ENDED
+}
+
+model Profile {
+  id                   String             @id @default(uuid()) // Maps to Auth ID
+  email                String             @unique
+  fullName             String
+  profileSlug          String             @unique // Slug generated from name
+  avatarUrl            String?
+  role                 Role               @default(USER)
+  
+  // College Specifics
+  collegeId            String?
+  collegeEmail         String             @unique
+  branch               String
+  year                 Int
+  degree               String
+  graduationYear       Int
+  
+  // Social Links
+  bio                  String?
+  websiteUrl           String?
+  githubUrl            String?
+  linkedinUrl          String?
+  xUrl                 String?
+  instagramUrl         String?
+  leetcodeUrl          String?
+  codeforcesUrl        String?
+  codechefUrl          String?
+  kaggleUrl            String?
+  behanceUrl           String?
+  dribbbleUrl          String?
+  
+  // Contribution System (Contribution-First Profile)
+  contributionScore    Int                @default(0)
+  helpfulAnswersCount  Int                @default(0)
+  challengesCompleted  Int                @default(0)
+  eventsOrganizedCount Int                @default(0)
+
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  // Relations
+  memberships          CommunityMember[]
+  posts                Post[]
+  comments             Comment[]
+  votes                Vote[]
+  registrations        EventRegistration[]
+  challengeSubmissions ChallengeSubmission[]
+  bookmarks            Bookmark[]
+  organizedEvents      Event[]            @relation("EventOrganizer")
+}
+
+model Community {
+  id          String            @id @default(uuid())
+  name        String            @unique
+  slug        String            @unique
+  description String
+  icon        String?           // Emoji or direct icon slug
+  banner      String?           // Color or small graphic pattern
+  category    String            // AI, Sports, Arts, Careers etc.
+  memberCount Int               @default(0)
+  isOfficial  Boolean           @default(false)
+  visibility  String            @default("PUBLIC") // PUBLIC, RESTRICTED
+  color       String            @default("#64748b") // Custom accent theme tint
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  // Relations
+  members     CommunityMember[]
+  posts       PostCommunity[]
+  events      Event[]
+  challenges  Challenge[]
+  resources   Resource[]
+}
+
+model CommunityMember {
+  id          String        @id @default(uuid())
+  profileId   String
+  communityId String
+  role        CommunityRole @default(MEMBER)
+  joinedAt    DateTime      @default(now())
+
+  profile   Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, communityId])
+}
+
+model Post {
+  id         String   @id @default(uuid())
+  authorId   String
+  type       PostType @default(DISCUSSION)
+  title      String
+  content    String   
+  imageUrl   String?
+  voteCount  Int      @default(0) // Cached value computed from vote table
+  commentCount Int    @default(0) // Cached comment counter
+  isCampusAnnouncement Boolean @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  author      Profile         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  communities PostCommunity[]
+  comments    Comment[]
+  votes       Vote[]
+  bookmarks   Bookmark[]
+  pollOptions PollOption[]
+}
+
+model PostCommunity {
+  postId      String
+  communityId String
+
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@id([postId, communityId])
+}
+
+model PollOption {
+  id       String @id @default(uuid())
+  postId   String
+  option   String
+  voteCount Int   @default(0)
+
+  post     Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  postId    String
+  authorId  String
+  parentId  String?  
+  content   String
+  voteCount Int      @default(0) // Cached upvote counter
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  post    Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author  Profile   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies Comment[] @relation("CommentReplies")
+  votes   Vote[]
+}
+
+model Vote {
+  id        String   @id @default(uuid())
+  profileId String
+  postId    String?
+  commentId String?
+  value     Int      // 1 = UPVOTE, -1 = DOWNVOTE
+  createdAt DateTime @default(now())
+
+  profile Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  post    Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  comment Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, postId])
+  @@unique([profileId, commentId])
+}
+
+model Event {
+  id                   String            @id @default(uuid())
+  communityId          String
+  organizerId          String
+  title                String
+  description          String
+  coverImage           String?
+  locationType         LocationType      @default(PHYSICAL)
+  location             String            // Venue room or URL link
+  meetingLink          String?           // Virtual meeting links (optional)
+  startDate            DateTime
+  endDate              DateTime
+  registrationDeadline DateTime?
+  capacity             Int?              // Maximum seats (null = unlimited)
+  status               EventStatus       @default(UPCOMING)
+  createdAt            DateTime          @default(now())
+
+  community     Community           @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  organizer     Profile             @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  registrations EventRegistration[]
+}
+
+model EventRegistration {
+  id        String   @id @default(uuid())
+  eventId   String
+  profileId String
+  joinedAt  DateTime @default(now())
+
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, profileId])
+}
+
+model Challenge {
+  id             String                  @id @default(uuid())
+  communityId    String
+  title          String
+  description    String
+  difficulty     ChallengeDifficulty     @default(MEDIUM)
+  submissionType ChallengeSubmissionType @default(LINK)
+  attachments    String[]                // URLs/Refs to problem PDFs or zip files
+  winnerCount    Int                     @default(3)
+  status         ChallengeStatus         @default(ACTIVE)
+  startDate      DateTime
+  endDate        DateTime
+  points         Int                     @default(100)
+  createdAt      DateTime                @default(now())
+
+  community   Community             @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  submissions ChallengeSubmission[]
+}
+
+model ChallengeSubmission {
+  id          String   @id @default(uuid())
+  challengeId String
+  profileId   String
+  submission  String   // Text content or external URL link
+  score       Int?
+  createdAt   DateTime @default(now())
+
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  profile   Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, profileId])
+}
+
+model Resource {
+  id          String   @id @default(uuid())
+  communityId String
+  title       String
+  description String?
+  url         String   // Resource target link
+  category    String   // Link, PDF, Roadmap, Github, Drive
+  createdAt   DateTime @default(now())
+
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+}
+
+model Bookmark {
+  id        String   @id @default(uuid())
+  profileId String
+  postId    String
+  createdAt DateTime @default(now())
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  post    Post    @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, postId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  profileId String
+  title     String
+  content   String
+  isRead    Boolean  @default(false)
+  link      String?  
+  createdAt DateTime @default(now())
+}
